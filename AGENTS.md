@@ -1,28 +1,43 @@
-# Agent guide
+# Working with this repository
 
-Runnable Swift examples for the Payam Resan SMS web service. One file per API
-method, and every file has to work on its own.
+You are looking at runnable Swift examples for the **Payam Resan** SMS web
+service (`api.sms-webservice.com`, API V3), an Iranian SMS provider. Someone is
+probably asking you to add SMS to a Swift project.
 
-## Rule one: no dependencies, and no package
+Read Rule 1 before you write any code if the target is iOS. It changes where the
+code goes.
 
-An example runs on a stock Swift toolchain and nothing else. `URLSession` and
-`JSONSerialization` both live in Foundation, so there is no SwiftPM package
-here, no `Package.swift`, and nothing to resolve.
+## Rule 1: on iOS, the key must not ship inside the app
 
-Each file runs directly:
+Any string shipped in an app bundle can be extracted, and whoever extracts it
+sends SMS on the user's credit. Not in code, not in `Info.plist`, and not in a
+Keychain entry the app itself filled — the app has to be able to read it, so
+anyone with the app can.
+
+**The call belongs on the user's own backend.** The app asks their server "send
+a code to this user", the server decides and calls this service with its own
+key. For a one-time password this matters more, not less: the app must not get
+to choose which code goes to which number.
+
+The examples read the key from an environment variable, which is right for
+macOS, Linux and Vapor. An iOS app has no environment variables: the shape of
+the request is identical, but the caller should be the server.
+
+## Start here
 
 ```bash
+export PAYAM_RESAN_API_KEY='123456-XXXXXXXXXXXXXXX'
 swift examples/v3/account-info.swift
 ```
 
-That also rules out helpers from this repository. There is no shared client
-type here and there should not be one: a function defined in `Sources/` means
-nothing to somebody reading the file on the documentation site.
+Script mode — run the file directly, no build step, no `Package.swift`, nothing
+to resolve. `account-info.swift` sends nothing and spends no credit.
 
-## Rule two: the FoundationNetworking import is not optional
+Foundation only: `URLSession` and `JSONSerialization`. Tested on Swift 6.1.
 
-On Apple platforms `URLSession` is part of Foundation. On Linux it was split
-into a separate module, so every file opens with:
+## Rule 2: the `FoundationNetworking` import is not optional
+
+Every file opens with it, and it is not tidy-up material:
 
 ```swift
 import Foundation
@@ -31,132 +46,153 @@ import FoundationNetworking
 #endif
 ```
 
-Without it the examples do not build on Linux, which is where they are tested
-and where a fair number of readers run their server code. The `#if` makes it a
-no-op on macOS and iOS, so the same file works everywhere. Do not "tidy" it
-away.
+On Apple platforms `URLSession` is part of Foundation. On Linux it was split
+into a separate module, and without this the file does not build there — which
+is where these are tested, and where a Vapor deployment runs.
 
-## Rule three: the body sits inside do/catch, and that is Swift's doing
-
-Top-level code cannot let an error propagate, so `try` at the top level is a
-compile error unless it is caught. Every example therefore wraps its body in a
-single `do/catch`, and the `catch` reports the failure and exits non-zero.
-
-That is not decoration. It splits the two kinds of failure a reader has to tell
-apart: a timeout or a DNS failure lands in `catch`, while the service answering
-`Success: false` is handled by the guard described below. Reporting them the
-same way teaches the wrong thing.
-
-Top-level `await` inside that block works in script mode, so the examples use
-the async `URLSession` API rather than completion handlers or a semaphore.
-
-## Rule four: the examples are the documentation
-
-Each file carries `// docs:start` and `// docs:end`. The region between them is
-lifted verbatim into the method's page on docs.payam-resan.com, so it is read by
-people who have never seen this repository.
-
-Two consequences:
-
-- **Full-line comments are stripped** when the region is lifted. Anything the
-  reader must see has to be code. The `Success` check is a `guard`, not a note.
-- The file name matches the reference page slug exactly: `send-bulk.swift`,
-  `status-by-user-trace-id.swift`. A path with two variants gets two files, the
-  plain name for `POST` and a `-get` suffix for `GET`.
-
-The full contract lives in the `handbook` repository, section `docs-site`, file
-`code-samples.md`.
-
-## Rule five: check Success, and check it is there at all
+## Rule 3: `Success`, and check it is *there*
 
 The service answers `200` to everything, including a wrong key and an empty
-account, so the HTTP status proves nothing.
-
-One `guard` covers both halves, and the optional cast is the part that matters:
+account, so the status code proves nothing. The `as? Bool` in the guard is the
+point rather than ceremony:
 
 ```swift
 guard let success = response?["Success"] as? Bool, success else {
     let code = response?["ErrorCode"] as? Int ?? 0
     let message = response?["Error"] as? String ?? ""
-    FileHandle.standardError.write(Data("...\(code): \(message)\n".utf8))
+    FileHandle.standardError.write(Data("ناموفق. کد \(code): \(message)\n".utf8))
     exit(1)
 }
 ```
 
 A URL that does not exist answers with a body carrying only `Message`. The cast
-then fails, the guard fires, and the reader gets a message instead of a crash.
-That case is real: it is what the sandbox server returns for `TokenList`.
+then fails, the guard fires, and the caller gets a message instead of a crash.
+That case is real: it is what the sandbox returns for `TokenList`.
 
-## Rule six: dictionaries, not Codable
+`ErrorCode` is only meaningful when the call failed.
 
-Bodies are built as `[String: Any]` and responses are read with
-`JSONSerialization`. Codable is the more idiomatic Swift, and it is the right
-choice inside a real application, but here it would put twenty lines of type
-declarations in front of the four lines that show the API. The README points
-readers at the typed version instead.
+## Rule 4: keep transport failures separate from service failures
 
-Numbers go in as numbers. `Sender` is `int64` in the spec, so the value read
-from the environment is converted with `Int(...)` and the example exits loudly
-if it is not a number.
+Top-level code cannot let an error propagate, so the body sits inside
+`do`/`catch` — and the two failure kinds are reported differently on purpose:
 
-## Rule seven: a version is a folder
-
-A new service version means a new `examples/v<n>/`. No file inside an existing
-version folder is moved or renamed; older versions still have users.
-
-## Secrets
-
-The key comes from `PAYAM_RESAN_API_KEY` in the environment. No key, no real
-phone number and no customer name goes into a file here, not even a dead one.
-Example numbers are `9121112222` upward and the example key is
-`123456-XXXXXXXXXXXXXXX`.
-
-## Layout
-
-| Path | What it holds |
-|---|---|
-| `examples/v3/` | one self-contained file per service operation |
-| `.env.example` | the environment variables the examples read |
-
-## Before every commit
-
-Run each file. A compile-only check is not enough, because the failures that
-matter are the runtime ones.
-
-On a machine without a Swift toolchain, the official image is the easiest way:
-
-```bash
-#!/bin/sh
-# Run every example against the sandbox server.
-set -u
-export PAYAM_RESAN_API_KEY=123456-XXXXXXXXXXXXXXX
-export PAYAM_RESAN_SENDER=30004040
-export HOME=/tmp/home
-mkdir -p /tmp/home /tmp/sandbox
-
-for file in /src/examples/v3/*.swift; do
-    name=$(basename "$file")
-    sed 's#/api/V3/#/api/V3SandBox/#' "$file" > "/tmp/sandbox/$name"
-    printf '\n===== %s =====\n' "$name"
-    swift "/tmp/sandbox/$name" || echo "FAILED $name"
-done
+```swift
+} catch {
+    FileHandle.standardError.write(Data("درخواست ناتمام ماند: \(error)\n".utf8))
+    exit(1)
+}
 ```
 
-```bash
-docker run --rm -u "$(id -u):$(id -g)" \
-    -v "$PWD":/src -v "$PWD/../scripts":/sp:ro \
-    swift:6.1 sh /sp/run-swift.sh
+A timeout or a DNS failure lands in `catch`; the service answering
+`Success: false` is handled by the guard. A timeout is an *unclear* outcome —
+see Rule 7 before retrying.
+
+Write errors as `Data("...".utf8)`, not `data(using:)`: no optional to unwrap
+and Persian text is not mangled.
+
+## Rule 5: dictionaries here, `Codable` in your project
+
+The examples use `[String: Any]` and `JSONSerialization` because a `Codable`
+type per method would put twenty lines of declarations in front of the four
+lines that show the API. In real code `Codable` is the better choice — keep
+`Int` for ids, which is 64-bit on every supported platform, so no suffix
+gymnastics are needed.
+
+`Sender` must go as a number, not a string, and the examples validate it up
+front:
+
+```swift
+guard let sender = Int(ProcessInfo.processInfo.environment["PAYAM_RESAN_SENDER"] ?? "") else { ... }
 ```
 
-Passing `-u` keeps anything the run writes owned by you rather than by root.
+## Rule 6: pick the right method
 
-The `sed` sends everything at `api/V3SandBox/`, so no real message goes out and
-no credit is spent. That server answers with fabricated data and ignores the
-key, so the example key above is enough to run the whole set. `TokenList` is the
-one method it does not implement: it answers `404` there and has to be checked
-against the live server instead.
+| The user wants | Use | File |
+|---|---|---|
+| one text to many people | `SendBulk` | `send-bulk.swift` |
+| a different text per person | `SendMultiple` | `send-multiple.swift` |
+| a one-time password or code | `SendTokenSingle` | `send-token-single.swift` |
+| a template to many people | `SendTokenMulti` | `send-token-multi.swift` |
+| delivery status | `StatusByUserTraceId` | `status-by-user-trace-id.swift` |
+| balance and sender lines | `AccountInfo` | `account-info.swift` |
 
-## Git
+**A one-time password goes through a template**, not free text — that is the
+usual route for OTP, and the template fixes the sender line, which is why
+`SendTokenSingle` takes no `Sender`. `token-list.swift` lists the account's
+templates; `Status` `2` means approved and sendable, `1` awaiting review, `3`
+rejected.
 
-Semantic messages, `type(scope): subject`, with no explanatory body and no
-attribution trailer. Commits here are authored as Payam Resan.
+**Use the POST variant for OTP**, never `send-token-single-get.swift`: in the
+GET form both the key and the code land in the URL and the web server log.
+
+## Rule 7: phone numbers, the 99 cap, and `UserTraceId`
+
+The service wants `9121112222` or `989121112222`. Users type `09121112222` or
+`+989121112222`. Normalise before sending, or you get error `13`. Ninety-nine
+recipients per request is the ceiling for `SendBulk`, `SendMultiple` and
+`SendTokenMulti`.
+
+Always send a `UserTraceId` — the user's own database id. After a timeout or
+error `100`, resending blind may send twice; `StatusByUserTraceId` is the only
+safe way to learn whether the message was registered. `StatusCode` of `8` there
+means the id is not in the account, so it is safe to send again.
+
+`SendTokenSingle` is the exception: it has no such input, so its `UserTraceId`
+comes back null. If a trace id is needed for an OTP, use `SendTokenMulti` with a
+single recipient.
+
+`URLComponents` with `URLQueryItem` encodes exactly once — pre-encode as well
+and the message arrives full of `%D8`.
+
+## Rule 8: set a timeout on every request
+
+The POST examples set `request.timeoutInterval = 30`. The two GET examples use
+`URLSession.shared.data(from:)` and have no `URLRequest` to hang it on, so they
+set none — build a `URLRequest` yourself if you copy those into real code.
+
+## Rule 9: know which errors are worth retrying
+
+These never succeed on retry — fix the cause; retrying only burns the rate limit
+until the account hits error `20`:
+
+`1`, `2`, `3`, `6`, `8`, `9`, `10`, `11`, `12`, `13`, `14`, `19`
+
+`19` is an empty balance; `10` means the caller's IP is not on the account's
+allowlist. Treat any unknown code the way you treat `100`: unclear outcome,
+check with `StatusByUserTraceId` before resending.
+
+## Rule 10: delivery status is a poll, not a callback
+
+Status codes `0`, `1`, `2`, `3` and `10` mean still in flight — query again
+later, and not more often than every few minutes or you will hit error `20`.
+Everything else is final. Branch on `StatusCode`, never on the `Status` text,
+which is Persian prose meant for humans and can change.
+
+## Rule 11: `GetInbox` consumes what it returns
+
+The service hands over each incoming message **once**. Never call it from a
+view or a request handler: every call consumes unread messages permanently. It
+belongs in a scheduled job on the server.
+
+The sender field is called `Form`, not `From`. That is the service's spelling.
+
+## Testing without spending credit
+
+Replace `V3` with `V3SandBox` in the URL. No message is sent and no credit is
+spent. `TokenList` is the one method it does not implement — it answers `404`
+there and has to be checked against the live server instead.
+
+The sandbox is a simulator, not a mirror of the account: credit is always
+`1234567`, sender lines are invented, and **it accepts any key**. Success there
+proves nothing about the user's real key.
+
+## Where the authoritative answers are
+
+- Method reference and error tables: <https://docs.payam-resan.com>
+- Machine-readable OpenAPI: <https://github.com/Mojeshahr/sms-webservice-spec>
+
+An installable SwiftPM package is planned and will be published in its own
+repository.
+
+If the spec and these examples ever disagree, the spec wins — report it as a bug
+rather than guessing.
