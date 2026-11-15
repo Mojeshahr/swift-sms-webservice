@@ -18,7 +18,7 @@ let apiKey = ProcessInfo.processInfo.environment["PAYAM_RESAN_API_KEY"] ?? ""
 
 do {
     var components = URLComponents(
-        string: "https://api.sms-webservice.com/api/V3/SendTokenSingle")!
+        string: "https://www.payam-resan.com/api/V3/SendTokenSingle")!
     components.queryItems = [
         URLQueryItem(name: "ApiKey", value: apiKey),
         URLQueryItem(name: "TemplateKey", value: "verifycode"),

@@ -72,6 +72,8 @@ the request is the same, but the caller should be your server, not the app.
 | [token-list.swift](examples/v3/token-list.swift) | `TokenList` | The account's templates |
 | [send-token-single.swift](examples/v3/send-token-single.swift) | `SendTokenSingle` | Send a template to one number |
 | [send-token-single-get.swift](examples/v3/send-token-single-get.swift) | `SendTokenSingle` | The same, over `GET` |
+| [send-token-single-concat-param.swift](examples/v3/send-token-single-concat-param.swift) | `SendTokenSingleConcatParam` | Template values in one semicolon-separated `p` string |
+| [send-token-single-concat-param-get.swift](examples/v3/send-token-single-concat-param-get.swift) | `SendTokenSingleConcatParam` | The same, over `GET` |
 | [send-token-multi.swift](examples/v3/send-token-multi.swift) | `SendTokenMulti` | One template, many recipients |
 | [status-by-id.swift](examples/v3/status-by-id.swift) | `StatusById` | Status by the service's id |
 | [status-by-user-trace-id.swift](examples/v3/status-by-user-trace-id.swift) | `StatusByUserTraceId` | Status by your own id |

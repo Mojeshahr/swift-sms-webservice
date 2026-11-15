@@ -19,7 +19,7 @@ let sender = ProcessInfo.processInfo.environment["PAYAM_RESAN_SENDER"] ?? ""
 do {
     // URLComponents خودش یک بار percent-encode می‌کند. اگر متن را پیش از این
     // هم encode کنید، پیامک با نویسه‌های %D8 به گوشی می‌رسد.
-    var components = URLComponents(string: "https://api.sms-webservice.com/api/V3/Send")!
+    var components = URLComponents(string: "https://www.payam-resan.com/api/V3/Send")!
     components.queryItems = [
         URLQueryItem(name: "ApiKey", value: apiKey),
         URLQueryItem(name: "Sender", value: sender),

@@ -74,6 +74,8 @@ Vapor درست کار می‌کند. در اپ آی‌اواس متغیر محی
 | [token-list.swift](examples/v3/token-list.swift) | `TokenList` | فهرست قالب‌ها |
 | [send-token-single.swift](examples/v3/send-token-single.swift) | `SendTokenSingle` | ارسال قالب به یک شماره |
 | [send-token-single-get.swift](examples/v3/send-token-single-get.swift) | `SendTokenSingle` | همان، با `GET` |
+| [send-token-single-concat-param.swift](examples/v3/send-token-single-concat-param.swift) | `SendTokenSingleConcatParam` | مقادیر قالب در رشته `p` با جداکننده نقطه‌ویرگول |
+| [send-token-single-concat-param-get.swift](examples/v3/send-token-single-concat-param-get.swift) | `SendTokenSingleConcatParam` | همان، با `GET` |
 | [send-token-multi.swift](examples/v3/send-token-multi.swift) | `SendTokenMulti` | یک قالب، چند گیرنده |
 | [status-by-id.swift](examples/v3/status-by-id.swift) | `StatusById` | وضعیت با شناسه سامانه |
 | [status-by-user-trace-id.swift](examples/v3/status-by-user-trace-id.swift) | `StatusByUserTraceId` | وضعیت با شناسه خودتان |
