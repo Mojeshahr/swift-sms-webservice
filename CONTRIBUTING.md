@@ -4,7 +4,7 @@ Maintainer notes for this repository: the rules that keep the examples
 consistent with the other language repositories and with the documentation site.
 
 If you came here to integrate the service into your own project, read
-`AGENTS.md` instead. This file is about changing the examples, not using them.
+[AGENTS.md](AGENTS.md) instead. This file is about changing the examples, not using them.
 
 ## Rule one: no dependencies, and no package
 
@@ -15,7 +15,7 @@ here, no `Package.swift`, and nothing to resolve.
 Each file runs directly:
 
 ```bash
-swift examples/v3/account-info.swift
+swift examples/v4/get-account-info.swift
 ```
 
 That also rules out helpers from this repository. There is no shared client
@@ -39,16 +39,16 @@ and where a fair number of readers run their server code. The `#if` makes it a
 no-op on macOS and iOS, so the same file works everywhere. Do not "tidy" it
 away.
 
-## Rule three: the body sits inside do/catch, and that is Swift's doing
+## Rule three: keep request and decoding errors in do/catch
 
-Top-level code cannot let an error propagate, so `try` at the top level is a
-compile error unless it is caught. Every example therefore wraps its body in a
-single `do/catch`, and the `catch` reports the failure and exits non-zero.
+Every example wraps the request and JSON decoding in a single `do/catch`.
+The `catch` reports a transport or decoding error and exits non-zero, while
+HTTP and service failures are handled by separate guards.
 
 That is not decoration. It splits the two kinds of failure a reader has to tell
 apart: a timeout or a DNS failure lands in `catch`, while the service answering
-`Success: false` is handled by the guard described below. Reporting them the
-same way teaches the wrong thing.
+`success: false` (V4) or `Success: false` (V3) is handled by the guard described
+below. Reporting them the same way teaches the wrong thing.
 
 Top-level `await` inside that block works in script mode, so the examples use
 the async `URLSession` API rather than completion handlers or a semaphore.
@@ -62,33 +62,38 @@ people who have never seen this repository.
 Two consequences:
 
 - **Full-line comments are stripped** when the region is lifted. Anything the
-  reader must see has to be code. The `Success` check is a `guard`, not a note.
+  reader must see has to be code. The success check is a `guard`, not a note.
 - The file name matches the reference page slug exactly: `send-bulk.swift`,
   `status-by-user-trace-id.swift`. A path with two variants gets two files, the
   plain name for `POST` and a `-get` suffix for `GET`.
 
-The full contract lives in the `handbook` repository, section `docs-site`, file
-`code-samples.md`.
+The API reference is available at [docs.payam-resan.com](https://docs.payam-resan.com).
 
-## Rule five: check Success, and check it is there at all
+## Rule five: check success, and check it is there at all
 
-The service answers `200` to everything, including a wrong key and an empty
-account, so the HTTP status proves nothing.
+All V4 and V3 operations document `200`, `429` and default errors. Non-2xx
+replies may lack the normal envelope. V4 uses `success`, with `errorCode`,
+`error`, `moreInfo` and `result`; V3 uses `Success`.
 
-One `guard` covers both halves, and the optional cast is the part that matters:
+For V4, validate the envelope before reading the service result:
 
 ```swift
-guard let success = response?["Success"] as? Bool, success else {
-    let code = response?["ErrorCode"] as? Int ?? 0
-    let message = response?["Error"] as? String ?? ""
-    FileHandle.standardError.write(Data("...\(code): \(message)\n".utf8))
+guard let success = response?["success"] as? Bool,
+      ["errorCode", "error", "moreInfo", "result"].allSatisfy({ response?.keys.contains($0) == true }) else {
+    FileHandle.standardError.write(Data("ساختار پاسخ وب‌سرویس معتبر نیست.\n".utf8))
+    exit(1)
+}
+guard success else {
+    let code = response?["errorCode"] as? Int ?? 0
+    let message = response?["error"] as? String ?? ""
+    FileHandle.standardError.write(Data("ناموفق. کد \(code): \(message)\n".utf8))
     exit(1)
 }
 ```
 
-A URL that does not exist answers with a body carrying only `Message`. The cast
-then fails, the guard fires, and the reader gets a message instead of a crash.
-That case is real: it is what the sandbox server returns for `TokenList`.
+Check HTTP status before decoding JSON, then validate the response envelope
+and the method's result type. Report V4 `moreInfo` when supplied with a service
+error. V3 uses its original `Success`, `ErrorCode`, `Error` and `Result` fields.
 
 ## Rule six: dictionaries, not Codable
 
@@ -98,9 +103,9 @@ choice inside a real application, but here it would put twenty lines of type
 declarations in front of the four lines that show the API. The README points
 readers at the typed version instead.
 
-Numbers go in as numbers. `Sender` is `int64` in the spec, so the value read
+Numbers go in as numbers. V4 `sender` (V3 `Sender`) is `int64`, so the value read
 from the environment is converted with `Int(...)` and the example exits loudly
-if it is not a number.
+if it is not a number. V4 ids remain strings; V3 ids use `Int`.
 
 ## Rule seven: a version is a folder
 
@@ -118,48 +123,47 @@ Example numbers are `9121112222` upward and the example key is
 
 | Path | What it holds |
 |---|---|
-| `examples/v3/` | one self-contained file per service operation |
+| `examples/v4/` | 26 self-contained files for the recommended API version |
+| `examples/v3/` | 13 self-contained files for compatibility and reference |
 | `.env.example` | the environment variables the examples read |
+
+## Version contracts
+
+V4 is the primary version in both READMEs, quick starts and integration examples.
+Keep separate complete tables for all 26 V4 and 13 V3 operations. Both READMEs
+must have the same section order; wrap Persian tables in `<div dir="rtl">`.
+
+Keep the existing Foundation, dictionary and async do/catch patterns. Each file
+uses its production endpoint directly; do not introduce dependencies or a shared
+client. All requests set `source-app: fsc-swift` and a 30-second timeout, including GET.
+
+V4 POST fields use camelCase; GET template parameters use `P1`–`P10` or `P`.
+V4 message, tracking, group and campaign ids remain strings. Phone numbers and
+sender lines remain numbers. Check HTTP status, the response envelope and the
+success flag before reading results. V4 `GetInbox` uses `from` and marks messages
+read; V3 uses `Form` and permanently removes returned messages.
+
+Use the current [specification](https://github.com/Mojeshahr/sms-webservice-spec)
+for exact endpoints, fields, response types and code tables.
 
 ## Before every commit
 
-Run each file. A compile-only check is not enough, because the failures that
-matter are the runtime ones.
+Run every example with Swift 6.1 or later against the sandbox, using temporary
+copies. Compile-only checks do not cover networking, encoding or response parsing.
+Never run production sends as tests.
 
-On a machine without a Swift toolchain, the official image is the easiest way:
-
-```bash
-#!/bin/sh
-# Run every example against the sandbox server.
-set -u
-export PAYAM_RESAN_API_KEY=123456-XXXXXXXXXXXXXXX
-export PAYAM_RESAN_SENDER=30004040
-export HOME=/tmp/home
-mkdir -p /tmp/home /tmp/sandbox
-
-for file in /src/examples/v3/*.swift; do
-    name=$(basename "$file")
-    sed 's#/api/V3/#/api/V3SandBox/#' "$file" > "/tmp/sandbox/$name"
-    printf '\n===== %s =====\n' "$name"
-    swift "/tmp/sandbox/$name" || echo "FAILED $name"
-done
-```
-
-```bash
-docker run --rm -u "$(id -u):$(id -g)" \
-    -v "$PWD":/src -v "$PWD/../scripts":/sp:ro \
-    swift:6.1 sh /sp/run-swift.sh
-```
-
-Passing `-u` keeps anything the run writes owned by you rather than by root.
-
-The `sed` sends everything at `api/V3SandBox/`, so no real message goes out and
-no credit is spent. That server answers with fabricated data and ignores the
-key, so the example key above is enough to run the whole set. `TokenList` is the
-one method it does not implement: it answers `404` there and has to be checked
-against the live server instead.
+- For V4, replace the URL prefix `https://www.payam-resan.com/uapi/v4/` with
+  `https://www.payam-resan.com/uapi/v4/sandbox/` in the copy.
+- For V3, replace `/api/V3/` with `/api/V3SandBox/`.
+- Export the environment variables required by the selected example, then run
+  `swift` with the path to the copied file.
+- V4 `SendMultiple` is unsupported in the sandbox. Report HTTP 404/405 as a
+  limitation, and validate its request and response handling with a local fixture.
+- V3 `TokenList` returns fabricated templates. Sandbox success does not prove
+  production credentials, permissions or delivery.
+- Check `git diff --check` and inspect the staged diff before committing.
 
 ## Git
 
 Semantic messages, `type(scope): subject`, with no explanatory body and no
-attribution trailer. Commits here are authored as Payam Resan.
+attribution trailer. Commits here are authored as Payam Resan. Do not commit without explicit approval.
