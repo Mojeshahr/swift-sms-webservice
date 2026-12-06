@@ -1,0 +1,67 @@
+// campaign/draft/finalize - نهایی‌سازی پیش‌نویس.
+//
+// این متد ارسال را نهایی می‌کند؛ برخلاف submit، خطا پیش‌نویس را حذف نمی‌کند.
+// campaignId را از پاسخ ساخت پیش‌نویس بگیرید و ابتدا هزینه و issues را بررسی کنید.
+//
+// جز Foundation به چیزی وابسته نیست. کپی کنید و در پروژه خودتان اجرا کنید.
+//
+//   PAYAM_RESAN_API_KEY=... swift examples/v4/campaign-draft-finalize.swift
+
+// docs:start
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+let apiKey = ProcessInfo.processInfo.environment["PAYAM_RESAN_API_KEY"] ?? ""
+
+do {
+    let payload: [String: Any] = [
+        "apiKey": apiKey,
+        "campaignId": ProcessInfo.processInfo.environment["PAYAM_RESAN_CAMPAIGN_ID"] ?? "",
+    ]
+
+    var request = URLRequest(
+        url: URL(string: "https://www.payam-resan.com/uapi/v4/campaign/draft/finalize")!)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+    request.setValue("fsc-swift", forHTTPHeaderField: "source-app")
+    request.timeoutInterval = 30
+
+    let (data, httpResponse) = try await URLSession.shared.data(for: request)
+    guard let http = httpResponse as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        let status = (httpResponse as? HTTPURLResponse)?.statusCode ?? 0
+        FileHandle.standardError.write(Data("خطای HTTP: \(status)\n".utf8))
+        exit(1)
+    }
+    let response = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+
+    guard let success = response?["success"] as? Bool,
+          ["errorCode", "error", "moreInfo", "result"].allSatisfy({ response?.keys.contains($0) == true }) else {
+        FileHandle.standardError.write(Data("ساختار پاسخ وب‌سرویس معتبر نیست.\n".utf8))
+        exit(1)
+    }
+    guard success else {
+        let code = response?["errorCode"] as? Int ?? 0
+        let message = response?["error"] as? String ?? ""
+        if let moreInfo = response?["moreInfo"] as? String, !moreInfo.isEmpty {
+            FileHandle.standardError.write(Data("جزئیات: \(moreInfo)\n".utf8))
+        }
+        FileHandle.standardError.write(Data("ناموفق. کد \(code): \(message)\n".utf8))
+        exit(1)
+    }
+
+    guard let result = response?["result"] as? [String: Any] else {
+        FileHandle.standardError.write(Data("ساختار پاسخ وب‌سرویس معتبر نیست.\n".utf8))
+        exit(1)
+    }
+    print("کمپین: \(result["campaignId"] as? String ?? "")")
+    print("وضعیت: \(result["status"] ?? 0) — \(result["statusTitle"] ?? "")")
+    // خالی بودن زمان پاسخ لزوماً به معنی ارسال فوری نیست؛ وضعیت را هم بررسی کنید.
+    print("زمان ارسال: \(result["scheduledAt"] as? String ?? "در پاسخ مشخص نشده")")
+} catch {
+    FileHandle.standardError.write(Data("درخواست ناتمام ماند: \(error)\n".utf8))
+    exit(1)
+}
+// docs:end
