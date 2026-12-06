@@ -27,7 +27,16 @@ do {
         URLQueryItem(name: "p", value: "BARCODE-AAA;شیراز"),
     ]
 
-    let (data, _) = try await URLSession.shared.data(from: components.url!)
+    var request = URLRequest(url: components.url!)
+    request.setValue("fsc-swift", forHTTPHeaderField: "source-app")
+    request.timeoutInterval = 30
+
+    let (data, httpResponse) = try await URLSession.shared.data(for: request)
+    guard let http = httpResponse as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        let status = (httpResponse as? HTTPURLResponse)?.statusCode ?? 0
+        FileHandle.standardError.write(Data("خطای HTTP: \(status)\n".utf8))
+        exit(1)
+    }
     let response = try JSONSerialization.jsonObject(with: data) as? [String: Any]
 
     guard let success = response?["Success"] as? Bool, success else {
